@@ -1,0 +1,7 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc ddbc9dfa9a8d7a534ac31438996658e2be0b651a1769d1b829e2ecab63adf1cf # shrinks to elos = []

@@ -1,0 +1,40 @@
+[package]
+name = "tetris-p6"
+version = "0.1.0"
+edition = "2024"
+exclude = ["results/", "leaderboard.txt"]
+
+[lib]
+name = "tetris_p6"
+path = "src/lib.rs"
+
+[[bin]]
+name = "tetris-server"
+path = "src/bin/tetris-server.rs"
+
+[[bin]]
+name = "tetris-client"
+path = "src/bin/tetris-client.rs"
+
+[[bin]]
+name = "load-generator"
+path = "src/bin/load-generator.rs"
+
+[dependencies]
+clap = { version = "4.6.7", features = ["derive"] }
+rand = "=0.10.3"
+rand_xoshiro = "=0.8.1"
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+tokio = { version = "1.54.1", features = ["rt-multi-thread", "net", "time", "sync", "io-util"] }
+mio = { version = "1.2.5", features = ["os-poll", "net"] }
+libc = "0.2.191"
+
+[dev-dependencies]
+proptest = "1.12.0"
+tempfile = "3.27.0"
+
+# The async server must never block the runtime while holding a lock.
+[lints.clippy]
+await_holding_lock = "deny"
+await_holding_refcell_ref = "deny"
