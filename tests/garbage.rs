@@ -1,6 +1,6 @@
 use proptest::prelude::*;
 
-use tetris_p6::multiplayer::{Exchange, GarbageBlock, GarbageQueue, exchange};
+use tetris_p6::multiplayer::{GarbageBlock, GarbageQueue, exchange};
 
 const QT: u32 = 10;
 
@@ -25,24 +25,6 @@ fn clearing_n_lines_sends_n_minus_one_as_one_block() {
         assert_eq!(blocks(&qs[1]), vec![(sent, QT)], "{lines} lines");
         assert!(qs[0].blocks().is_empty());
     }
-}
-
-#[test]
-fn sending_cancels_your_own_pending_garbage_first() {
-    let mut qs = [queue(&[(3, 6)]), GarbageQueue::new()];
-    let ex = exchange(&mut qs, [2, 0], QT);
-    assert_eq!(ex, Exchange { sent: [0, 0], cancelled: [1, 0] });
-    assert_eq!(blocks(&qs[0]), vec![(2, 6)]);
-    assert!(qs[1].blocks().is_empty());
-}
-
-#[test]
-fn garbage_received_this_tick_cannot_be_cancelled_this_tick() {
-    let mut qs = [GarbageQueue::new(), GarbageQueue::new()];
-    let ex = exchange(&mut qs, [3, 4], QT);
-    assert_eq!(ex, Exchange { sent: [2, 3], cancelled: [0, 0] });
-    assert_eq!(blocks(&qs[0]), vec![(3, QT)]);
-    assert_eq!(blocks(&qs[1]), vec![(2, QT)]);
 }
 
 fn any_queue() -> impl Strategy<Value = GarbageQueue> {

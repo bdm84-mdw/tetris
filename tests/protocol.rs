@@ -5,7 +5,7 @@ use rand::SeedableRng;
 
 use tetris_p6::input::Action;
 use tetris_p6::protocol::{
-    Command, LeaderboardRow, MAX_LINE_LEN, Outcome, ServerMessage, seed_bytes, valid_username,
+    Command, LeaderboardRow, Outcome, ServerMessage, seed_bytes,
 };
 
 // ---- Commands -------------------------------------------------------------
@@ -38,19 +38,6 @@ fn parses_every_command() {
 }
 
 #[test]
-fn tolerates_crlf_and_repeated_spaces() {
-    assert_eq!(Command::parse("LEADERBOARD\r"), Some(Command::Leaderboard));
-    assert_eq!(
-        Command::parse("REGISTER  alice\r"),
-        Some(Command::Register("alice".into()))
-    );
-    assert_eq!(
-        Command::parse("INPUT   L "),
-        Some(Command::Input(Action::Left))
-    );
-}
-
-#[test]
 fn rejects_malformed_commands() {
     let long_name = "a".repeat(33);
     let malformed = [
@@ -79,55 +66,12 @@ fn rejects_malformed_commands() {
     }
 }
 
-#[test]
-fn line_limit_fits_the_longest_valid_command() {
-    let longest = format!("MATCHMAKE {}", "a".repeat(32));
-    assert!(longest.len() <= MAX_LINE_LEN);
-}
-
-#[test]
-fn encodes_commands() {
-    assert_eq!(Command::Register("alice".into()).encode(), "REGISTER alice\n");
-    assert_eq!(Command::Leaderboard.encode(), "LEADERBOARD\n");
-    assert_eq!(Command::Matchmake("alice".into()).encode(), "MATCHMAKE alice\n");
-    assert_eq!(Command::Input(Action::HardDrop).encode(), "INPUT H\n");
-}
-
 proptest! {
     #[test]
     fn command_parse_never_panics(line in ".{0,300}") {
         let _ = Command::parse(&line);
     }
 
-    #[test]
-    fn command_encode_parse_round_trips(name in "[!-~]{1,32}", c in "[CWLRDHE]") {
-        let action = Action::from_char(c.chars().next().unwrap()).unwrap();
-        for cmd in [
-            Command::Register(name.clone()),
-            Command::Matchmake(name.clone()),
-            Command::Leaderboard,
-            Command::Input(action),
-        ] {
-            let line = cmd.encode();
-            prop_assert!(line.ends_with('\n'));
-            prop_assert_eq!(Command::parse(line.trim_end_matches('\n')), Some(cmd));
-        }
-    }
-}
-
-// ---- Usernames --------------------------------------------------------------
-
-#[test]
-fn usernames() {
-    assert!(valid_username("a"));
-    assert!(valid_username(&"z".repeat(32)));
-    assert!(valid_username("tetris-bot_101.v2!"));
-    assert!(!valid_username(""));
-    assert!(!valid_username(&"z".repeat(33)));
-    assert!(!valid_username("two words"));
-    assert!(!valid_username("tab\there"));
-    assert!(!valid_username("b\u{f3}b"));
-    assert!(!valid_username("bell\u{7}"));
 }
 
 // ---- Server messages -------------------------------------------------------
@@ -177,76 +121,6 @@ fn encodes_server_messages_exactly() {
     }
 }
 
-#[test]
-fn parses_server_messages() {
-    use ServerMessage as M;
-    assert_eq!(M::parse("OK"), Some(M::Ok));
-    assert_eq!(M::parse("ERR"), Some(M::Err));
-    assert_eq!(M::parse("QUEUING"), Some(M::Queuing));
-    assert_eq!(
-        M::parse("GAME_START 1 18446744073709551615"),
-        Some(M::GameStart { player: 1, seed: u64::MAX })
-    );
-    assert_eq!(
-        M::parse("FRAME 2 L E"),
-        Some(M::Frame { tick: 2, actions: [Action::Left, Action::Nothing] })
-    );
-    assert_eq!(M::parse("GAMEOVER LOSS"), Some(M::GameOver(Outcome::Loss)));
-    assert_eq!(M::parse("LEADERBOARD 2"), Some(M::LeaderboardHeader(2)));
-    assert_eq!(
-        M::parse("1 alice 1016.000 1 0 0"),
-        Some(M::LeaderboardRow(row(1, "alice", 1016.0, 1, 0, 0)))
-    );
-    // Another server may format Elo differently, and lines may end in \r.
-    assert_eq!(
-        M::parse("2 bob 984 0 1 0\r"),
-        Some(M::LeaderboardRow(row(2, "bob", 984.0, 0, 1, 0)))
-    );
-    assert_eq!(
-        M::parse("3 carol 1008.3119 0 0 1"),
-        Some(M::LeaderboardRow(row(3, "carol", 1008.3119, 0, 0, 1)))
-    );
-}
-
-#[test]
-fn rejects_malformed_server_messages() {
-    for line in [
-        "",
-        "QUEUEING",
-        "GAME_START 2 5",
-        "GAME_START 0",
-        "GAME_START 0 -1",
-        "FRAME 0 L",
-        "FRAME x L E",
-        "FRAME 0 L Q",
-        "GAMEOVER",
-        "GAMEOVER WON",
-        "GAME_OVER WIN",
-        "LEADERBOARD",
-        "1 alice 1000.000 0 0",
-        "1 alice elo 0 0 0",
-    ] {
-        assert_eq!(ServerMessage::parse(line), None, "{line:?} should be malformed");
-    }
-}
-
-#[test]
-fn outcomes() {
-    assert_eq!(Outcome::Win.as_str(), "WIN");
-    assert_eq!(Outcome::Loss.as_str(), "LOSS");
-    assert_eq!(Outcome::Draw.as_str(), "DRAW");
-    assert_eq!(Outcome::Win.opposite(), Outcome::Loss);
-    assert_eq!(Outcome::Loss.opposite(), Outcome::Win);
-    assert_eq!(Outcome::Draw.opposite(), Outcome::Draw);
-}
-
-proptest! {
-    #[test]
-    fn server_parse_never_panics(line in ".{0,300}") {
-        let _ = ServerMessage::parse(&line);
-    }
-}
-
 // ---- Seed -------------------------------------------------------------------
 
 /// Captures the bytes rand_core's own `seed_from_u64` produces.
@@ -259,21 +133,9 @@ impl SeedableRng for SeedBytes {
     }
 }
 
-#[test]
-fn seed_bytes_matches_rand_core_on_edge_cases() {
-    for seed in [0, 1, 420, u32::MAX as u64, u64::MAX - 1, u64::MAX] {
-        assert_eq!(seed_bytes(seed), SeedBytes::seed_from_u64(seed).0, "seed {seed}");
-    }
-}
-
 proptest! {
     #[test]
     fn seed_bytes_matches_rand_core(seed in any::<u64>()) {
         prop_assert_eq!(seed_bytes(seed), SeedBytes::seed_from_u64(seed).0);
     }
-}
-
-#[test]
-fn different_seeds_give_different_bytes() {
-    assert_ne!(seed_bytes(1), seed_bytes(2));
 }

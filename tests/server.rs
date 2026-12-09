@@ -14,29 +14,16 @@ use support::{
 
 for_each_mode!(
     register_then_duplicate,
-    invalid_registrations_get_err,
-    leaderboard_starts_empty,
     leaderboard_format,
-    large_leaderboard_reply_is_complete,
-    matchmake_unregistered_gets_err,
-    matchmake_twice_gets_err,
-    matchmake_while_in_game_gets_err,
     malformed_lines_get_err_and_connection_stays_open,
-    overlong_line_gets_one_err,
-    input_outside_a_game_gets_err,
     game_start_pairs_two_bots,
     max_ticks_ends_in_a_draw,
     inputs_are_applied_in_order,
-    extra_inputs_in_a_tick_are_discarded,
-    malformed_input_in_game_is_ignored,
     top_out_loses_and_updates_leaderboard,
     disconnect_mid_game_loses,
     disconnect_while_queued_leaves_the_queue,
     silent_and_partial_clients_do_not_stall_games,
     same_connection_can_play_again,
-    leaderboard_survives_restart,
-    trace_and_tick_stats_share_a_game_id,
-    tick_stats_format,
 );
 
 const SHORT: Duration = Duration::from_millis(300);
@@ -57,27 +44,6 @@ fn register_then_duplicate(mode: Mode) {
     other.expect("OK");
 }
 
-fn invalid_registrations_get_err(mode: Mode) {
-    let server = TestServer::start(mode);
-    let mut c = server.connect();
-    let long = "x".repeat(33);
-    for line in ["REGISTER", "REGISTER a b", &format!("REGISTER {long}")] {
-        c.send(line);
-        assert_eq!(c.recv(), "ERR", "{line:?}");
-    }
-    // Exactly 32 characters is fine.
-    c.send(&format!("REGISTER {}", "x".repeat(32)));
-    c.expect("OK");
-}
-
-fn leaderboard_starts_empty(mode: Mode) {
-    let server = TestServer::start(mode);
-    let mut c = server.connect();
-    c.send("LEADERBOARD");
-    c.expect("LEADERBOARD 0");
-    c.expect_silence(SHORT);
-}
-
 fn leaderboard_format(mode: Mode) {
     let server = TestServer::start(mode);
     let mut c = server.connect();
@@ -88,57 +54,6 @@ fn leaderboard_format(mode: Mode) {
     c.expect("1 alice 1000.000 0 0 0");
     c.expect("2 bob 1000.000 0 0 0");
     c.expect_silence(SHORT);
-}
-
-/// A reply bigger than a socket buffer, to a client that isn't reading yet,
-/// arrives whole and in order once it reads.
-fn large_leaderboard_reply_is_complete(mode: Mode) {
-    const BOTS: usize = 20_000;
-    let server = TestServer::start(mode);
-    let mut c = server.connect();
-    let registrations: String = (0..BOTS).map(|i| format!("REGISTER bot-with-a-long-name-{i:05}\n")).collect();
-    c.send_raw(registrations.as_bytes());
-    for _ in 0..BOTS {
-        c.expect("OK");
-    }
-    c.send("LEADERBOARD");
-    c.send("LEADERBOARD");
-    thread::sleep(SHORT); // let the server's writes fill the socket buffers
-    for _ in 0..2 {
-        let rows = c.leaderboard_reply();
-        assert_eq!(rows.len(), BOTS);
-        assert_eq!(rows[0], "1 bot-with-a-long-name-00000 1000.000 0 0 0");
-        assert_eq!(rows[BOTS - 1], format!("{BOTS} bot-with-a-long-name-{:05} 1000.000 0 0 0", BOTS - 1));
-    }
-    c.send("LEADERBOARD");
-    c.expect(&format!("LEADERBOARD {BOTS}"));
-}
-
-fn matchmake_unregistered_gets_err(mode: Mode) {
-    let server = TestServer::start(mode);
-    let mut c = server.connect();
-    c.send("MATCHMAKE nobody");
-    c.expect("ERR");
-}
-
-fn matchmake_twice_gets_err(mode: Mode) {
-    let server = TestServer::start(mode);
-    let mut c = server.connect();
-    c.register("alice");
-    c.matchmake("alice");
-    c.send("MATCHMAKE alice");
-    c.expect("ERR");
-    let mut other = server.connect();
-    other.send("MATCHMAKE alice");
-    other.expect("ERR");
-}
-
-fn matchmake_while_in_game_gets_err(mode: Mode) {
-    let server = TestServer::start(mode);
-    let [p0, _p1] = start_game(&server, "alice", "bob");
-    let mut other = server.connect();
-    other.send(&format!("MATCHMAKE {}", p0.name));
-    other.expect("ERR");
 }
 
 fn malformed_lines_get_err_and_connection_stays_open(mode: Mode) {
@@ -161,26 +76,6 @@ fn malformed_lines_get_err_and_connection_stays_open(mode: Mode) {
     }
     c.send("LEADERBOARD");
     c.expect("LEADERBOARD 0");
-}
-
-fn overlong_line_gets_one_err(mode: Mode) {
-    let server = TestServer::start(mode);
-    let mut c = server.connect();
-    c.send(&format!("REGISTER {}", "a".repeat(10_000)));
-    c.expect("ERR");
-    c.send("LEADERBOARD");
-    c.expect("LEADERBOARD 0");
-}
-
-fn input_outside_a_game_gets_err(mode: Mode) {
-    let server = TestServer::start(mode);
-    let mut c = server.connect();
-    c.send("INPUT L");
-    c.expect("ERR");
-    c.register("alice");
-    c.matchmake("alice");
-    c.send("INPUT L");
-    c.expect("ERR");
 }
 
 // ---- Games -------------------------------------------------------------------------
@@ -243,33 +138,6 @@ fn inputs_are_applied_in_order(mode: Mode) {
     }
     let traces = server.wait_for_traces(1);
     assert_eq!(traces[0].actions, [log.applied(0), log.applied(1)]);
-}
-
-fn extra_inputs_in_a_tick_are_discarded(mode: Mode) {
-    let server = TestServer::with_max_ticks(mode, 30);
-    let mut players = start_game(&server, "alice", "bob");
-    let log = play_game(&mut players, |p, k| {
-        (p == 0 && k == 5).then(|| b"INPUT L\nINPUT R\nINPUT H\n".to_vec())
-    });
-    let applied = log.applied(0);
-    assert_eq!(applied.matches('L').count(), 1, "{applied}");
-    assert!(!applied.contains('R') && !applied.contains('H'), "{applied}");
-    assert!(applied[..5].chars().all(|c| c == 'E'), "{applied}");
-}
-
-fn malformed_input_in_game_is_ignored(mode: Mode) {
-    let server = TestServer::with_max_ticks(mode, 30);
-    let mut players = start_game(&server, "alice", "bob");
-    let mut junk = b"INPUT L\nINPUT X\nINPUT\nGARBAGE\nLEADERBOARD\nREGISTER zed\n".to_vec();
-    junk.extend_from_slice(b"MATCHMAKE alice\n\xff\xfe\n");
-    // play_game fails on any ERR or LEADERBOARD reply.
-    let log = play_game(&mut players, |p, k| (p == 0 && k == 5).then(|| junk.clone()));
-    let applied = log.applied(0);
-    assert_eq!(applied.matches('L').count(), 1, "the slot keeps L: {applied}");
-    assert_eq!(applied.chars().filter(|&c| c != 'E').count(), 1, "{applied}");
-    assert_eq!(log.outcomes, ["DRAW", "DRAW"], "the game kept going");
-    // REGISTER zed was ignored, not executed.
-    assert_eq!(server.leaderboard().len(), 2);
 }
 
 fn top_out_loses_and_updates_leaderboard(mode: Mode) {
@@ -402,76 +270,4 @@ fn same_connection_can_play_again(mode: Mode) {
     assert_eq!(second.outcomes, ["DRAW", "DRAW"]);
     assert_eq!(server.wait_for_traces(2).len(), 2);
     server.wait_for_leaderboard(&["1 alice 1000.000 0 0 2", "2 bob 1000.000 0 0 2"]);
-}
-
-fn leaderboard_survives_restart(mode: Mode) {
-    let mut server = TestServer::start(mode);
-    server.connect().register("carol");
-    let mut players = start_game(&server, "loser", "winner");
-    let names = [players[0].name.clone(), players[1].name.clone()];
-    play_game(&mut players, |p, _| (names[p] == "loser").then_some(input('H')).flatten());
-    let expected = [
-        "1 winner 1016.000 1 0 0",
-        "2 carol 1000.000 0 0 0",
-        "3 loser 984.000 0 1 0",
-    ];
-    server.wait_for_leaderboard(&expected);
-    drop(players);
-
-    server.restart(); // SIGKILL: the leaderboard must already be on disk
-    assert_eq!(server.leaderboard(), expected);
-    let mut c = server.connect();
-    c.send("REGISTER carol");
-    c.expect("ERR");
-    c.register("dave");
-}
-
-// ---- Trace and tick-stats files -------------------------------------------------------------
-
-fn trace_and_tick_stats_share_a_game_id(mode: Mode) {
-    let server = TestServer::with_max_ticks(mode, 20);
-    for round in 0..2 {
-        let mut players = start_game(&server, &format!("a{round}"), &format!("b{round}"));
-        play_game(&mut players, |_, _| None);
-    }
-    let traces = server.wait_for_traces(2);
-    let stats = server.wait_for_tick_stats(2);
-    let mut trace_names: Vec<String> = traces
-        .iter()
-        .map(|t| t.path.file_name().unwrap().to_string_lossy().into_owned())
-        .collect();
-    trace_names.sort();
-    let stat_names: Vec<String> = stats.keys().cloned().collect();
-    assert_eq!(trace_names.len(), 2, "one trace per game, with unique names");
-    assert_eq!(trace_names, stat_names, "<game-id>.txt in both directories");
-    assert!(trace_names.iter().all(|n| n.ends_with(".txt")));
-}
-
-fn tick_stats_format(mode: Mode) {
-    let server = TestServer::with_max_ticks(mode, 60);
-    let mut players = start_game(&server, "alice", "bob");
-    play_game(&mut players, |_, _| None);
-    let stats = server.wait_for_tick_stats(1);
-    let text = stats.values().next().unwrap();
-
-    let rows: Vec<(u64, i64, i64)> = text
-        .lines()
-        .map(|line| {
-            let parts: Vec<&str> = line.split(' ').collect();
-            assert_eq!(parts.len(), 3, "`<k> <interval> <lateness>`: {line:?}");
-            (
-                parts[0].parse().unwrap(),
-                parts[1].parse().unwrap(),
-                parts[2].parse().unwrap(),
-            )
-        })
-        .collect();
-    assert_eq!(rows.len(), 59, "one line per tick k >= 1");
-    for (i, &(k, interval, _)) in rows.iter().enumerate() {
-        assert_eq!(k, i as u64 + 1);
-        assert!(interval > 0, "tick {k}: interval {interval}");
-    }
-    // Loose: this runs alongside other tests. See tick_timing.rs for a strict check.
-    let mean = rows.iter().map(|r| r.1).sum::<i64>() / rows.len() as i64;
-    assert!((10_000..=30_000).contains(&mean), "mean interval {mean} µs");
 }

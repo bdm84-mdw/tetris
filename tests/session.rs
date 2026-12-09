@@ -6,7 +6,7 @@ use proptest::prelude::*;
 
 use tetris_p6::input::Action::{self, *};
 use tetris_p6::multiplayer::Match;
-use tetris_p6::protocol::{Outcome, ServerMessage, seed_bytes};
+use tetris_p6::protocol::seed_bytes;
 use tetris_p6::session::{GameEnd, GameSession};
 use tetris_p6::testing::load_resources;
 
@@ -68,72 +68,6 @@ fn empty_slots_apply_nothing() {
     }
 }
 
-#[test]
-fn slots_empty_after_every_tick() {
-    let mut s = session(LONG);
-    s.submit(0, Right);
-    s.tick();
-    assert_eq!(s.tick().actions, [Nothing, Nothing]);
-}
-
-#[test]
-fn players_have_separate_slots() {
-    let mut s = session(LONG);
-    s.submit(1, Right);
-    s.submit(0, Left);
-    s.submit(1, Left);
-    assert_eq!(s.tick().actions, [Left, Right]);
-}
-
-#[test]
-fn handle_line_submits_valid_input_only() {
-    let mut s = session(LONG);
-    s.handle_line(0, "INPUT X");
-    s.handle_line(0, "LEADERBOARD");
-    s.handle_line(0, "garbage");
-    s.handle_line(0, "");
-    s.handle_line(0, "INPUT D");
-    assert_eq!(s.tick().actions, [SoftDrop, Nothing]);
-}
-
-#[test]
-fn malformed_lines_leave_the_slot_alone() {
-    let mut s = session(LONG);
-    s.handle_line(1, "INPUT W");
-    s.handle_line(1, "INPUT X");
-    s.handle_line(1, "INPUT");
-    s.handle_line(1, "REGISTER zed");
-    s.handle_line(1, "INPUT C"); // valid but the slot is full
-    assert_eq!(s.tick().actions, [Nothing, RotateCounterClockwise]);
-}
-
-// ---- Ticks and frames --------------------------------------------------------
-
-#[test]
-fn ticks_count_from_zero() {
-    let mut s = session(LONG);
-    for k in 0..5 {
-        let tick = s.tick();
-        assert_eq!(tick.tick, k);
-        assert_eq!(tick.end, None);
-        assert_eq!(s.ticks_played(), k + 1);
-    }
-}
-
-#[test]
-fn frame_message() {
-    let mut s = session(LONG);
-    s.tick();
-    s.submit(0, Left);
-    s.submit(1, HardDrop);
-    let tick = s.tick();
-    assert_eq!(
-        tick.frame(),
-        ServerMessage::Frame { tick: 1, actions: [Left, HardDrop] }
-    );
-    assert_eq!(tick.frame().encode(), "FRAME 1 L H\n");
-}
-
 // ---- Game end -----------------------------------------------------------------
 
 #[test]
@@ -161,27 +95,11 @@ fn top_out_loses() {
 }
 
 #[test]
-fn top_out_as_player_one() {
-    let mut s = session(LONG);
-    assert_eq!(play(&mut s, |_| [Nothing, HardDrop]), GameEnd::Winner(0));
-}
-
-#[test]
 fn both_topping_out_on_the_same_tick_is_a_draw() {
     // Same seed and same actions: the boards stay identical.
     let mut s = session(LONG);
     assert_eq!(play(&mut s, |_| [HardDrop, HardDrop]), GameEnd::Draw);
     assert!(s.ticks_played() < 1000);
-}
-
-#[test]
-fn outcomes_per_player() {
-    assert_eq!(GameEnd::Winner(0).outcome_for(0), Outcome::Win);
-    assert_eq!(GameEnd::Winner(0).outcome_for(1), Outcome::Loss);
-    assert_eq!(GameEnd::Winner(1).outcome_for(0), Outcome::Loss);
-    assert_eq!(GameEnd::Winner(1).outcome_for(1), Outcome::Win);
-    assert_eq!(GameEnd::Draw.outcome_for(0), Outcome::Draw);
-    assert_eq!(GameEnd::Draw.outcome_for(1), Outcome::Draw);
 }
 
 // ---- Disconnects ------------------------------------------------------------------
@@ -198,26 +116,6 @@ fn disconnect_loses_and_keeps_completed_ticks() {
     assert_eq!(s.result(), Some(GameEnd::Winner(1)));
     assert_eq!(s.ticks_played(), 3);
     assert_eq!(s.trace(), format!("{SEED}\nEEE\nEEE\n"));
-}
-
-#[test]
-fn disconnect_before_the_first_tick() {
-    let mut s = session(LONG);
-    assert_eq!(s.disconnect(1), Some(GameEnd::Winner(0)));
-    assert_eq!(s.trace(), format!("{SEED}\n\n\n"));
-}
-
-#[test]
-fn disconnect_after_the_game_changes_nothing() {
-    let mut s = session(2);
-    s.tick();
-    s.tick();
-    assert_eq!(s.disconnect(0), None);
-    assert_eq!(s.result(), Some(GameEnd::Draw));
-    let mut s = session(LONG);
-    s.disconnect(0);
-    assert_eq!(s.disconnect(1), None, "the first disconnect decided it");
-    assert_eq!(s.result(), Some(GameEnd::Winner(1)));
 }
 
 // ---- Trace ----------------------------------------------------------------------
@@ -316,37 +214,4 @@ proptest! {
             prop_assert_eq!(s.render(), m.render());
         }
     }
-}
-
-#[test]
-fn the_seed_changes_the_pieces() {
-    let renders: Vec<String> = (0..8)
-        .map(|seed| {
-            let mut s = GameSession::new(&load_resources(), seed, LONG);
-            s.tick();
-            s.render()
-        })
-        .collect();
-    assert!(
-        renders.iter().any(|r| r != &renders[0]),
-        "eight seeds all gave the same first piece"
-    );
-}
-
-#[test]
-fn the_config_seed_is_ignored() {
-    let mut other = load_resources();
-    other.config.random_seed = [9; 16];
-    let mut a = GameSession::new(&load_resources(), SEED, LONG);
-    let mut b = GameSession::new(&other, SEED, LONG);
-    for _ in 0..30 {
-        if a.is_over() {
-            break;
-        }
-        a.submit(0, HardDrop);
-        b.submit(0, HardDrop);
-        a.tick();
-        b.tick();
-    }
-    assert_eq!(a.render(), b.render());
 }

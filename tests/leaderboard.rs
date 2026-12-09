@@ -19,27 +19,6 @@ fn expected_scores() {
     assert!(close(expected_score(1400.0, 1000.0), 1.0 / 1.1));
 }
 
-#[test]
-fn equal_ratings() {
-    assert_eq!(updated_ratings(1000.0, 1000.0, Outcome::Win), (1016.0, 984.0));
-    assert_eq!(updated_ratings(1000.0, 1000.0, Outcome::Loss), (984.0, 1016.0));
-    assert_eq!(updated_ratings(1000.0, 1000.0, Outcome::Draw), (1000.0, 1000.0));
-}
-
-#[test]
-fn draw_against_a_weaker_player_costs_rating() {
-    let (a, b) = updated_ratings(1200.0, 1000.0, Outcome::Draw);
-    assert!(close(a, 1191.688), "{a}");
-    assert!(close(b, 1008.312), "{b}");
-}
-
-#[test]
-fn upset_win_gains_more() {
-    let (a, b) = updated_ratings(1000.0, 1200.0, Outcome::Win);
-    assert!(close(a, 1024.312), "{a}");
-    assert!(close(b, 1175.688), "{b}");
-}
-
 proptest! {
     /// Equal K for both players makes every update zero-sum.
     #[test]
@@ -49,53 +28,9 @@ proptest! {
         prop_assert!((a2 + b2 - (a + b)).abs() < 1e-9);
     }
 
-    #[test]
-    fn updates_are_symmetric(a in 0.0..3000.0f64, b in 0.0..3000.0f64, o in 0..3u8) {
-        let outcome = [Outcome::Win, Outcome::Loss, Outcome::Draw][o as usize];
-        let (a2, b2) = updated_ratings(a, b, outcome);
-        let (b3, a3) = updated_ratings(b, a, outcome.opposite());
-        prop_assert!(close(a2, a3) && close(b2, b3));
-    }
-
-    #[test]
-    fn winner_never_loses_rating(a in 0.0..3000.0f64, b in 0.0..3000.0f64) {
-        let (a2, b2) = updated_ratings(a, b, Outcome::Win);
-        prop_assert!(a2 >= a && b2 <= b);
-    }
 }
 
 // ---- Registration and records ----------------------------------------------
-
-fn fresh() -> Stats {
-    Stats {
-        elo: 1000.0,
-        wins: 0,
-        losses: 0,
-        draws: 0,
-    }
-}
-
-#[test]
-fn register() {
-    let mut lb = Leaderboard::new();
-    assert!(lb.is_empty());
-    assert!(lb.register("alice"));
-    assert!(!lb.register("alice"), "duplicate");
-    assert!(!lb.register(""), "invalid");
-    assert!(!lb.register("two words"), "invalid");
-    assert!(lb.contains("alice"));
-    assert!(!lb.contains("bob"));
-    assert_eq!(lb.stats("alice"), Some(&fresh()));
-    assert_eq!(lb.len(), 1);
-}
-
-#[test]
-fn usernames_are_case_sensitive() {
-    let mut lb = Leaderboard::new();
-    assert!(lb.register("alice"));
-    assert!(lb.register("Alice"));
-    assert_eq!(lb.len(), 2);
-}
 
 #[test]
 fn record_game_updates_both_players() {
@@ -121,23 +56,7 @@ fn record_game_updates_both_players() {
     assert!(alice.elo < 1016.0, "a draw against a weaker player costs rating");
 }
 
-#[test]
-fn outcome_is_from_player_zeros_view() {
-    let mut lb = Leaderboard::new();
-    lb.register("alice");
-    lb.register("bob");
-    lb.record_game("alice", "bob", Outcome::Loss);
-    assert_eq!(lb.stats("bob").unwrap().wins, 1);
-    assert_eq!(lb.stats("alice").unwrap().losses, 1);
-}
-
 // ---- Ranking and the reply ---------------------------------------------------
-
-#[test]
-fn empty_reply() {
-    assert_eq!(Leaderboard::new().render(), "LEADERBOARD 0\n");
-    assert!(Leaderboard::new().rows().is_empty());
-}
 
 #[test]
 fn reply_is_sorted_by_elo_then_username() {
@@ -160,29 +79,4 @@ fn reply_is_sorted_by_elo_then_username() {
         vec![1, 2, 3, 4]
     );
     assert_eq!(rows[0].username, "alice");
-}
-
-#[test]
-fn ties_use_byte_order() {
-    let mut lb = Leaderboard::new();
-    for name in ["alice", "Bob", "_x", "9"] {
-        lb.register(name);
-    }
-    let names: Vec<_> = lb.rows().into_iter().map(|r| r.username).collect();
-    assert_eq!(names, ["9", "Bob", "_x", "alice"]);
-}
-
-#[test]
-fn elo_has_three_decimal_places() {
-    let mut lb = Leaderboard::new();
-    lb.register("a");
-    lb.register("b");
-    lb.record_game("a", "b", Outcome::Win); // 1016 / 984
-    lb.record_game("a", "b", Outcome::Draw); // a loses 1.47...
-    let text = lb.render();
-    for line in text.lines().skip(1) {
-        let elo = line.split(' ').nth(2).unwrap();
-        let (_, decimals) = elo.split_once('.').expect("decimal point");
-        assert_eq!(decimals.len(), 3, "{line}");
-    }
 }

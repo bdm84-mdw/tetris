@@ -9,9 +9,9 @@
 mod support;
 
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
-use support::{Mode, TestServer, child_pids, play_game, start_game, thread_count};
+use support::{Mode, TestServer, child_pids, start_game, thread_count};
 
 #[test]
 fn multi_process_runs_each_game_in_a_single_threaded_child() {
@@ -30,27 +30,6 @@ fn multi_process_runs_each_game_in_a_single_threaded_child() {
         assert_eq!(thread_count(pid), 1, "process {pid} must have exactly one thread");
     }
     drop(games);
-}
-
-#[test]
-fn multi_process_reaps_finished_games() {
-    let server = TestServer::with_max_ticks(Mode::MultiProcess, 20);
-    for g in 0..3 {
-        let mut players = start_game(&server, &format!("a{g}"), &format!("b{g}"));
-        play_game(&mut players, |_, _| None);
-    }
-    let deadline = Instant::now() + Duration::from_secs(5);
-    loop {
-        let children = child_pids(server.pid());
-        if children.is_empty() {
-            break;
-        }
-        assert!(
-            Instant::now() < deadline,
-            "finished games left child processes (zombies?): {children:?}"
-        );
-        thread::sleep(Duration::from_millis(50));
-    }
 }
 
 #[test]

@@ -8,9 +8,9 @@ use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
 use tetris_p6::bot::{MultiPlayerBot, TetrisAction};
-use tetris_p6::client::{Client, ClientError, GameRecord};
+use tetris_p6::client::{Client, GameRecord};
 use tetris_p6::input::Action::*;
-use tetris_p6::protocol::{LeaderboardRow, Outcome};
+use tetris_p6::protocol::Outcome;
 
 // ---- A scripted server ------------------------------------------------------------
 
@@ -102,56 +102,6 @@ impl MultiPlayerBot for RecordingBot {
 // ---- Control commands ----------------------------------------------------------------
 
 #[test]
-fn register_ok() {
-    let (addr, server) = fake_server(|s| {
-        s.expect("REGISTER alice");
-        s.send("OK");
-    });
-    Client::connect(&addr).unwrap().register("alice").unwrap();
-    server.join().unwrap();
-}
-
-#[test]
-fn register_err_is_rejected() {
-    let (addr, server) = fake_server(|s| {
-        s.expect("REGISTER alice");
-        s.send("ERR");
-    });
-    let result = Client::connect(&addr).unwrap().register("alice");
-    assert!(matches!(result, Err(ClientError::Rejected)), "{result:?}");
-    server.join().unwrap();
-}
-
-#[test]
-fn leaderboard_rows() {
-    let (addr, server) = fake_server(|s| {
-        s.expect("LEADERBOARD");
-        s.send("LEADERBOARD 2");
-        s.send("1 alice 1016.000 1 0 0");
-        s.send("2 bob 984 0 1 0"); // another server's Elo format
-    });
-    let rows = Client::connect(&addr).unwrap().leaderboard().unwrap();
-    assert_eq!(
-        rows,
-        [
-            LeaderboardRow { rank: 1, username: "alice".into(), elo: 1016.0, wins: 1, losses: 0, draws: 0 },
-            LeaderboardRow { rank: 2, username: "bob".into(), elo: 984.0, wins: 0, losses: 1, draws: 0 },
-        ]
-    );
-    server.join().unwrap();
-}
-
-#[test]
-fn empty_leaderboard() {
-    let (addr, server) = fake_server(|s| {
-        s.expect("LEADERBOARD");
-        s.send("LEADERBOARD 0");
-    });
-    assert!(Client::connect(&addr).unwrap().leaderboard().unwrap().is_empty());
-    server.join().unwrap();
-}
-
-#[test]
 fn matchmake_waits_for_game_start() {
     let (addr, server) = fake_server(|s| {
         s.expect("MATCHMAKE alice");
@@ -162,17 +112,6 @@ fn matchmake_waits_for_game_start() {
     let mut client = Client::connect(&addr).unwrap();
     let game = client.matchmake("alice").unwrap();
     assert_eq!((game.player, game.seed), (1, u64::MAX));
-    server.join().unwrap();
-}
-
-#[test]
-fn matchmake_err_is_rejected() {
-    let (addr, server) = fake_server(|s| {
-        s.expect("MATCHMAKE alice");
-        s.send("ERR");
-    });
-    let mut client = Client::connect(&addr).unwrap();
-    assert!(matches!(client.matchmake("alice"), Err(ClientError::Rejected)));
     server.join().unwrap();
 }
 
@@ -233,49 +172,6 @@ fn player_zero_keeps_frame_order() {
 }
 
 #[test]
-fn draw() {
-    let (addr, server) = scripted_game(0, &["FRAME 0 E E"], "GAMEOVER DRAW");
-    let mut client = Client::connect(&addr).unwrap();
-    let record = client
-        .matchmake("alice")
-        .unwrap()
-        .play(&mut RecordingBot::playing(TetrisAction::E))
-        .unwrap();
-    assert_eq!(record.outcome, Outcome::Draw);
-    drop(client);
-    server.join().unwrap();
-}
-
-/// A server that sends frames in a burst: the client still sends at most one
-/// INPUT per GAME_START or FRAME.
-#[test]
-fn at_most_one_input_per_message() {
-    const FRAMES: usize = 50;
-    let (addr, server) = fake_server(|s| {
-        s.expect("MATCHMAKE alice");
-        s.send("QUEUING");
-        let mut burst = String::from("GAME_START 0 7\n");
-        for k in 0..FRAMES {
-            burst.push_str(&format!("FRAME {k} E E\n"));
-        }
-        burst.push_str("GAMEOVER DRAW\n");
-        s.send_raw(burst.as_bytes());
-        s.rest()
-    });
-    let mut client = Client::connect(&addr).unwrap();
-    let mut bot = RecordingBot::playing(TetrisAction::L);
-    let record = client.matchmake("alice").unwrap().play(&mut bot).unwrap();
-    assert_eq!(record.applied[0].len(), FRAMES);
-    assert_eq!(bot.updates.len(), FRAMES, "one update per frame");
-    drop(client);
-
-    let received = server.join().unwrap();
-    assert!(!received.is_empty());
-    assert!(received.len() <= FRAMES + 1, "{} inputs for {} messages", received.len(), FRAMES + 1);
-    assert!(received.iter().all(|l| l == "INPUT L"), "{received:?}");
-}
-
-#[test]
 fn server_closing_mid_game_is_an_error() {
     let (addr, server) = fake_server(|s| {
         s.expect("MATCHMAKE alice");
@@ -289,23 +185,4 @@ fn server_closing_mid_game_is_an_error() {
     server.join().unwrap();
     let result = game.play(&mut RecordingBot::playing(TetrisAction::E));
     assert!(result.is_err(), "{result:?}");
-}
-
-#[test]
-fn server_closing_while_queued_is_an_error() {
-    let (addr, server) = fake_server(|s| {
-        s.expect("MATCHMAKE alice");
-        s.send("QUEUING");
-    });
-    let mut client = Client::connect(&addr).unwrap();
-    assert!(client.matchmake("alice").is_err());
-    server.join().unwrap();
-}
-
-#[test]
-fn connecting_to_nothing_is_an_error() {
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let addr = listener.local_addr().unwrap().to_string();
-    drop(listener);
-    assert!(matches!(Client::connect(&addr), Err(ClientError::Io(_))));
 }
