@@ -61,6 +61,9 @@ another user, sends inputs using a bot other than the one they registered, or
 tries to cheat the server.
 
 ### Submission Logistics
+You will work in the same groups as project 5 because this project builds directly
+upon project 5. If your project 5 had bugs, now is a good time to fix them. If you are not currently in a group of 3-4, now is the time to join a group.
+
 You will submit your project using `cargo package` which should build two binaries
 named `tetris-server` and `tetris-client`.
 
@@ -68,6 +71,11 @@ You must also submit a final report. The expected contents of the report are men
 
 Unlike the previous problem sets, there is no check in. All parts are
 due on Dec 10.
+
+### AI Policy
+As a reminder, you must not use LLMs to generate any part of your submission, including code, comments, or writing in your design doc. Asking an LLM how to implement something and using that as inspiration violates this policy.
+
+We discourage, but begrudgingly allow the use of LLMs for seeking out documentation or descriptions of high level concepts. Though, please seek official docs or reach out to a TA through OH or Ed first!
 
 ## Understanding the protocol
 All clients and servers must understand and speak the protocol described in this
@@ -458,12 +466,19 @@ of your bot. You can achieve this by changing weights assigned to different
 positions, reducing the depth of the bot's search tree and so on. This allows
 you to test bots of "truly different" skill, as opposed to just running a lot of
 copies of the same bot, which may result in lots of ties and a poor way to
-determine the effectiveness of your matchmaking system.
+determine the effectiveness of your matchmaking system. It might also be wise
+to split up the group work such that you have vastly different bots, this way
+you can directly measure the elo of different strategies.
 
 There are some benchmarking pitfalls you should be aware of. Your load generator
 should not run client sequentially like waiting for client `n-1` to finish before
 starting the next client. All `N` clients should be concurrently running at the
 same time!
+
+Since you are in groups, you should definitely pool your VM instances to work on the 
+project. For example, one member can use the VM for the server, and the rest of
+the members can use their VM instances to launch 4 concurrent `load-generator`
+programs. This is because the client VM instance is actually likely to be the first VM to suffer a slowdown (before some server concurrency types)!
 
 Finally, please remember to **turn off** your VMs when you are not using them! 
 
@@ -479,7 +494,8 @@ profiling when you have tested the correctness of all your programs on your loca
 machine. Next, until you have derived what the upper bound of `N` is, you definitely
 do not need to run your workloads for 30 minutes! You could use a simple load generator
 that always spans `N` concurrent clients to first identify the maximum load your server
-can take, then double `N` and use that as your upper bound.
+can take, then double `N` and use that as your upper bound. Finally, since you
+are working in groups of 4, you have 4 times the student credits!
 
 After deriving the upper bound for `N`, for each `N` metric, you should (at least) measure the following:
 
@@ -552,4 +568,15 @@ correctness of your code and the quality (not quantity) of your report. Roughly
 40% of the assignment grade will be for the tests and the remaining 60% is for
 the quality, effort and creativity of your report. 
 
+Please do not submit AI generated text as a real human (your fellow 
+undergraduate/graduate student) will be reading and grading your report.
+
 Lastly, please remember to **turn off your VMs** when you are not using them!
+
+## Part 6: Bot competition
+This is optional for extra credit and for fun. Each group's bot submission will
+enter a competition with all other group's bots! The top performing groups will
+receive extra credit. Clearly indicate in your report what your best bot submission is, if you have several (which you should).
+
+### Requirements for part 6
+May the best bot win!
